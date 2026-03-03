@@ -1,0 +1,16 @@
+.git
+__pycache__
+*.pyc
+*.pyo
+data/
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+.venv
+venv
+.idea
+.vscode
+.DS_Store
+docker-compose.override.yml

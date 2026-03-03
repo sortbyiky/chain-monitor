@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chain Monitor - 全链路监控</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0f1117;--bg2:#1a1d27;--bg3:#232734;--bg4:#2d3140;
+  --text:#e4e6ed;--text2:#9ca0ae;--text3:#6b7084;
+  --accent:#6366f1;--accent2:#818cf8;--accent-bg:rgba(99,102,241,.12);
+  --green:#22c55e;--green-bg:rgba(34,197,94,.12);
+  --red:#ef4444;--red-bg:rgba(239,68,68,.12);
+  --orange:#f59e0b;--orange-bg:rgba(245,158,11,.12);
+  --blue:#3b82f6;--blue-bg:rgba(59,130,246,.12);
+  --cyan:#06b6d4;--cyan-bg:rgba(6,182,212,.12);
+  --border:#2d3140;--radius:10px;--shadow:0 2px 12px rgba(0,0,0,.3);
+}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans SC',sans-serif;background:var(--bg);color:var(--text);line-height:1.6;min-height:100vh}
+a{color:var(--accent2);text-decoration:none}
+
+/* Header */
+.header{background:var(--bg2);border-bottom:1px solid var(--border);padding:0 24px;height:56px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100;backdrop-filter:blur(12px)}
+.header h1{font-size:18px;font-weight:600;display:flex;align-items:center;gap:10px}
+.header h1 .dot{width:8px;height:8px;border-radius:50%;background:var(--green);animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+.header-right{display:flex;align-items:center;gap:16px;font-size:13px;color:var(--text2)}
+.ws-status{display:flex;align-items:center;gap:6px}
+.ws-status .indicator{width:6px;height:6px;border-radius:50%;background:var(--red)}
+.ws-status .indicator.connected{background:var(--green)}
+
+/* Layout */
+.container{max-width:1400px;margin:0 auto;padding:20px 24px}
+
+/* Stats Cards */
+.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:24px}
+.stat-card{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:18px 20px;transition:border-color .2s}
+.stat-card:hover{border-color:var(--accent)}
+.stat-card .label{font-size:12px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px}
+.stat-card .value{font-size:28px;font-weight:700;color:var(--text)}
+.stat-card .sub{font-size:12px;color:var(--text2);margin-top:4px}
+.stat-card.error .value{color:var(--red)}
+.stat-card.success .value{color:var(--green)}
+
+/* Tabs */
+.tabs{display:flex;gap:2px;background:var(--bg3);border-radius:8px;padding:3px;margin-bottom:20px;width:fit-content}
+.tab{padding:8px 20px;border-radius:6px;cursor:pointer;font-size:13px;font-weight:500;color:var(--text2);transition:all .2s;user-select:none}
+.tab:hover{color:var(--text)}
+.tab.active{background:var(--accent);color:#fff}
+
+/* Toolbar */
+.toolbar{display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap;align-items:center}
+.search-box{flex:1;min-width:240px;position:relative}
+.search-box input{width:100%;background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:10px 14px 10px 38px;color:var(--text);font-size:14px;outline:none;transition:border-color .2s}
+.search-box input:focus{border-color:var(--accent)}
+.search-box::before{content:"⌕";position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--text3);font-size:16px}
+.filter-btn{background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:10px 16px;color:var(--text2);font-size:13px;cursor:pointer;transition:all .2s;white-space:nowrap}
+.filter-btn:hover{border-color:var(--accent);color:var(--text)}
+.filter-btn.active{background:var(--accent-bg);border-color:var(--accent);color:var(--accent2)}
+.btn{background:var(--accent);border:none;border-radius:8px;padding:10px 20px;color:#fff;font-size:13px;font-weight:500;cursor:pointer;transition:opacity .2s}
+.btn:hover{opacity:.85}
+.btn.danger{background:var(--red)}
+.btn.secondary{background:var(--bg3);color:var(--text2);border:1px solid var(--border)}
+
+/* Table */
+.table-wrap{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;padding:12px 16px;font-size:12px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;background:var(--bg3);border-bottom:1px solid var(--border);position:sticky;top:0}
+td{padding:12px 16px;font-size:13px;border-bottom:1px solid var(--border);vertical-align:middle}
+tr:hover td{background:rgba(99,102,241,.04)}
+tr{cursor:pointer;transition:background .15s}
+
+/* Badges */
+.badge{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:600}
+.badge.success{background:var(--green-bg);color:var(--green)}
+.badge.error{background:var(--red-bg);color:var(--red)}
+.badge.pending{background:var(--orange-bg);color:var(--orange)}
+.mono{font-family:'JetBrains Mono',Menlo,Consolas,monospace;font-size:12px}
+
+/* Detail Panel */
+.detail-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:200;display:none;backdrop-filter:blur(4px)}
+.detail-overlay.show{display:flex;justify-content:flex-end}
+.detail-panel{width:720px;max-width:100%;background:var(--bg2);height:100%;overflow-y:auto;border-left:1px solid var(--border);animation:slideIn .25s ease}
+@keyframes slideIn{from{transform:translateX(100%)}to{transform:translateX(0)}}
+.detail-header{padding:20px 24px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:var(--bg2);z-index:10}
+.detail-header h2{font-size:16px;font-weight:600}
+.close-btn{background:var(--bg3);border:1px solid var(--border);border-radius:6px;width:32px;height:32px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--text2);font-size:18px;transition:all .2s}
+.close-btn:hover{border-color:var(--red);color:var(--red)}
+.detail-body{padding:24px}
+
+/* Timeline */
+.timeline{position:relative;padding-left:32px}
+.timeline::before{content:"";position:absolute;left:11px;top:8px;bottom:8px;width:2px;background:var(--border)}
+.tl-item{position:relative;margin-bottom:20px}
+.tl-item::before{content:"";position:absolute;left:-25px;top:6px;width:12px;height:12px;border-radius:50%;border:2px solid var(--accent);background:var(--bg2);z-index:1}
+.tl-item.litellm::before{border-color:var(--blue)}
+.tl-item.antigravity::before{border-color:var(--cyan)}
+.tl-item.error::before{border-color:var(--red);background:var(--red)}
+.tl-source{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px}
+.tl-source.litellm{color:var(--blue)}
+.tl-source.antigravity{color:var(--cyan)}
+.tl-phase{font-size:14px;font-weight:500;margin-bottom:4px}
+.tl-time{font-size:11px;color:var(--text3);font-family:'JetBrains Mono',monospace}
+.tl-meta{margin-top:8px;font-size:12px;color:var(--text2);display:flex;flex-wrap:wrap;gap:12px}
+.tl-meta span{display:flex;align-items:center;gap:4px}
+
+/* Expandable body viewer */
+.body-viewer{margin-top:10px;background:var(--bg);border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.body-viewer-header{padding:8px 12px;background:var(--bg3);font-size:11px;font-weight:600;color:var(--text3);cursor:pointer;display:flex;justify-content:space-between;align-items:center;user-select:none}
+.body-viewer-header:hover{color:var(--text)}
+.body-viewer-content{display:none;padding:12px;max-height:400px;overflow:auto;font-family:'JetBrains Mono',monospace;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-all;color:var(--text2)}
+.body-viewer.open .body-viewer-content{display:block}
+
+/* Pagination */
+.pagination{display:flex;justify-content:space-between;align-items:center;padding:16px 0;font-size:13px;color:var(--text2)}
+.page-btns{display:flex;gap:4px}
+.page-btn{background:var(--bg3);border:1px solid var(--border);border-radius:6px;padding:6px 14px;color:var(--text2);cursor:pointer;font-size:13px;transition:all .2s}
+.page-btn:hover{border-color:var(--accent);color:var(--text)}
+.page-btn.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.page-btn:disabled{opacity:.4;cursor:not-allowed}
+
+/* Real-time feed */
+.feed{max-height:calc(100vh - 260px);overflow-y:auto}
+.feed-item{padding:12px 16px;border-bottom:1px solid var(--border);display:flex;gap:12px;align-items:flex-start;transition:background .15s;animation:fadeIn .3s ease}
+.feed-item:hover{background:rgba(99,102,241,.04)}
+@keyframes fadeIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+.feed-dot{width:8px;height:8px;border-radius:50%;margin-top:6px;flex-shrink:0}
+.feed-dot.litellm{background:var(--blue)}
+.feed-dot.antigravity{background:var(--cyan)}
+.feed-content{flex:1;min-width:0}
+.feed-content .phase{font-size:13px;font-weight:500}
+.feed-content .meta{font-size:11px;color:var(--text3);margin-top:2px;display:flex;gap:10px}
+
+/* Empty state */
+.empty{text-align:center;padding:60px 20px;color:var(--text3)}
+.empty svg{width:64px;height:64px;margin-bottom:16px;opacity:.3}
+.empty p{font-size:14px}
+
+/* Loading */
+.loading{text-align:center;padding:40px;color:var(--text3)}
+.spinner{display:inline-block;width:24px;height:24px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* Scrollbar */
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--bg4);border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:var(--text3)}
+
+/* Responsive */
+@media(max-width:768px){
+  .container{padding:12px}
+  .stats-grid{grid-template-columns:repeat(2,1fr);gap:8px}
+  .detail-panel{width:100%}
+  .toolbar{flex-direction:column}
+}
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<header class="header">
+  <h1><span class="dot"></span> Chain Monitor</h1>
+  <div class="header-right">
+    <div class="ws-status">
+      <span class="indicator" id="wsIndicator"></span>
+      <span id="wsText">断开</span>
+    </div>
+    <span id="connCount">0 连接</span>
+  </div>
+</header>
+
+<div class="container">
+  <!-- Stats -->
+  <div class="stats-grid" id="statsGrid">
+    <div class="stat-card"><div class="label">总链路数</div><div class="value" id="statTotal">-</div><div class="sub" id="statHourly">-</div></div>
+    <div class="stat-card"><div class="label">总事件数</div><div class="value" id="statEvents">-</div></div>
+    <div class="stat-card error"><div class="label">错误链路</div><div class="value" id="statErrors">-</div></div>
+    <div class="stat-card"><div class="label">平均耗时</div><div class="value" id="statDuration">-</div><div class="sub">ms</div></div>
+    <div class="stat-card"><div class="label">模型分布 Top1</div><div class="value" id="statTopModel" style="font-size:16px">-</div></div>
+  </div>
+
+  <!-- Tabs -->
+  <div class="tabs">
+    <div class="tab active" data-tab="traces" onclick="switchTab('traces')">链路列表</div>
+    <div class="tab" data-tab="realtime" onclick="switchTab('realtime')">实时事件流</div>
+  </div>
+
+  <!-- Traces Tab -->
+  <div id="tracesTab">
+    <div class="toolbar">
+      <div class="search-box">
+        <input type="text" id="searchInput" placeholder="搜索 Trace ID 或模型名称…" onkeydown="if(event.key==='Enter')loadTraces()">
+      </div>
+      <button class="filter-btn" id="errorFilter" onclick="toggleErrorFilter()">仅错误</button>
+      <button class="btn secondary" onclick="loadTraces()">刷新</button>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:260px">Trace ID</th>
+            <th>模型</th>
+            <th>状态</th>
+            <th>事件数</th>
+            <th>耗时</th>
+            <th>时间</th>
+          </tr>
+        </thead>
+        <tbody id="traceTable">
+          <tr><td colspan="6" class="loading"><div class="spinner"></div></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="pagination">
+      <span id="pageInfo">-</span>
+      <div class="page-btns" id="pageBtns"></div>
+    </div>
+  </div>
+
+  <!-- Realtime Tab -->
+  <div id="realtimeTab" style="display:none">
+    <div class="toolbar">
+      <button class="btn danger" onclick="clearFeed()">清空</button>
+      <span style="font-size:13px;color:var(--text3)" id="feedCount">0 条事件</span>
+    </div>
+    <div class="table-wrap">
+      <div class="feed" id="feedList">
+        <div class="empty"><p>等待实时事件…</p></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Detail Overlay -->
+<div class="detail-overlay" id="detailOverlay" onclick="if(event.target===this)closeDetail()">
+  <div class="detail-panel">
+    <div class="detail-header">
+      <h2>链路详情</h2>
+      <div class="close-btn" onclick="closeDetail()">✕</div>
+    </div>
+    <div class="detail-body" id="detailBody">
+      <div class="loading"><div class="spinner"></div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = location.origin;
+const WS_URL = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
+
+let currentPage = 1;
+let pageSize = 50;
+let errorOnly = false;
+let ws = null;
+let pingTimer = null;
+let feedItems = [];
+const MAX_FEED = 500;
+let _statsDebounceTimer = null;
+
+// ==================== Phase 中文映射 ====================
+const PHASE_LABELS = {
+  request_received: '收到 Cursor 请求',
+  request_forwarded: '转发请求到 Antigravity-Manager',
+  am_request_received: '收到请求',
+  am_upstream_sent: '转发到上游 LLM',
+  am_upstream_response: '收到上游响应',
+  am_response_sent: '回复完成',
+  response_received: '收到 AM 响应',
+  stream_chunk: 'SSE 流式数据',
+  response_completed: '响应转发到 Cursor 完成',
+  error: '出错',
+};
+
+const SOURCE_LABELS = {
+  litellm2api: 'LiteLLM',
+  'antigravity-manager': 'Antigravity',
+};
+
+// ==================== 工具函数 ====================
+function formatTime(ts) {
+  if (!ts) return '-';
+  const d = new Date(ts * 1000);
+  return d.toLocaleString('zh-CN', { hour12: false, month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit' })
+    + '.' + String(d.getMilliseconds()).padStart(3, '0');
+}
+
+function formatDuration(ms) {
+  if (ms == null) return '-';
+  if (ms < 1) return '<1ms';
+  if (ms < 1000) return Math.round(ms) + 'ms';
+  return (ms / 1000).toFixed(2) + 's';
+}
+
+function shortId(id) {
+  if (!id) return '-';
+  return id.length > 12 ? id.substring(0, 8) + '…' + id.substring(id.length - 4) : id;
+}
+
+function escapeHtml(str) {
+  if (!str) return '';
+  const d = document.createElement('div');
+  d.textContent = str;
+  return d.innerHTML;
+}
+
+function escapeAttr(str) {
+  if (!str) return '';
+  return str.replace(/&/g,'&amp;').replace(/'/g,'&#39;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function tryFormatJson(str) {
+  if (!str) return '';
+  try {
+    return JSON.stringify(JSON.parse(str), null, 2);
+  } catch { return str; }
+}
+
+// ==================== Stats ====================
+async function loadStats() {
+  try {
+    const r = await fetch(`${API}/api/stats`);
+    const data = await r.json();
+    document.getElementById('statTotal').textContent = data.total_traces.toLocaleString();
+    document.getElementById('statEvents').textContent = data.total_events.toLocaleString();
+    document.getElementById('statErrors').textContent = data.error_count.toLocaleString();
+    document.getElementById('statDuration').textContent = data.avg_duration_ms != null ? Math.round(data.avg_duration_ms) : '-';
+    document.getElementById('statHourly').textContent = `最近1小时: ${data.recent_traces_per_hour}`;
+    const models = Object.entries(data.models || {});
+    document.getElementById('statTopModel').textContent = models.length > 0 ? `${models[0][0]} (${models[0][1]})` : '-';
+  } catch (e) {
+    console.error('加载统计失败:', e);
+  }
+}
+
+// ==================== Trace 列表 ====================
+async function loadTraces() {
+  const tbody = document.getElementById('traceTable');
+  tbody.innerHTML = '<tr><td colspan="6" class="loading"><div class="spinner"></div></td></tr>';
+
+  const search = document.getElementById('searchInput').value.trim();
+  const params = new URLSearchParams({ page: currentPage, page_size: pageSize });
+  if (search) {
+    params.set('search', search);
+  }
+  if (errorOnly) params.set('has_error', 'true');
+
+  try {
+    const r = await fetch(`${API}/api/traces?${params}`);
+    const data = await r.json();
+    renderTraces(data);
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty"><p>加载失败: ${escapeHtml(e.message)}</p></td></tr>`;
+  }
+}
+
+function renderTraces(data) {
+  const tbody = document.getElementById('traceTable');
+  if (!data.traces || data.traces.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" class="empty"><p>暂无链路数据</p></td></tr>';
+    document.getElementById('pageInfo').textContent = '共 0 条';
+    document.getElementById('pageBtns').innerHTML = '';
+    return;
+  }
+
+  tbody.innerHTML = data.traces.map(t => `
+    <tr onclick="openDetail('${escapeAttr(t.trace_id)}')">
+      <td><code class="mono">${escapeHtml(shortId(t.trace_id))}</code></td>
+      <td>${escapeHtml(t.model || '-')}</td>
+      <td><span class="badge ${t.status === 'error' ? 'error' : 'success'}">${t.status === 'error' ? '错误' : '成功'}</span></td>
+      <td>${t.event_count}</td>
+      <td class="mono">${formatDuration(t.total_duration_ms)}</td>
+      <td class="mono" style="font-size:12px">${formatTime(t.start_time)}</td>
+    </tr>
+  `).join('');
+
+  const totalPages = Math.ceil(data.total / pageSize);
+  document.getElementById('pageInfo').textContent = `共 ${data.total} 条，第 ${data.page}/${totalPages} 页`;
+
+  let btns = '';
+  if (currentPage > 1) btns += `<button class="page-btn" onclick="goPage(${currentPage - 1})">‹</button>`;
+  for (let i = Math.max(1, currentPage - 2); i <= Math.min(totalPages, currentPage + 2); i++) {
+    btns += `<button class="page-btn ${i === currentPage ? 'active' : ''}" onclick="goPage(${i})">${i}</button>`;
+  }
+  if (currentPage < totalPages) btns += `<button class="page-btn" onclick="goPage(${currentPage + 1})">›</button>`;
+  document.getElementById('pageBtns').innerHTML = btns;
+}
+
+function goPage(p) { currentPage = p; loadTraces(); }
+
+function toggleErrorFilter() {
+  errorOnly = !errorOnly;
+  document.getElementById('errorFilter').classList.toggle('active', errorOnly);
+  currentPage = 1;
+  loadTraces();
+}
+
+// ==================== Detail ====================
+async function openDetail(traceId) {
+  document.getElementById('detailOverlay').classList.add('show');
+  document.getElementById('detailBody').innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+
+  try {
+    const r = await fetch(`${API}/api/traces/${encodeURIComponent(traceId)}`);
+    const data = await r.json();
+    renderDetail(data);
+  } catch (e) {
+    document.getElementById('detailBody').innerHTML = `<div class="empty"><p>加载失败: ${escapeHtml(e.message)}</p></div>`;
+  }
+}
+
+function renderDetail(data) {
+  const body = document.getElementById('detailBody');
+
+  // 摘要信息
+  let html = `
+    <div style="margin-bottom:24px">
+      <div style="font-size:12px;color:var(--text3);margin-bottom:4px">TRACE ID</div>
+      <div class="mono" style="font-size:13px;word-break:break-all">${escapeHtml(data.trace_id)}</div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:28px">
+      <div class="stat-card" style="padding:12px 14px">
+        <div class="label">状态</div>
+        <div><span class="badge ${data.status === 'error' ? 'error' : 'success'}">${data.status === 'error' ? '错误' : '成功'}</span></div>
+      </div>
+      <div class="stat-card" style="padding:12px 14px">
+        <div class="label">模型</div>
+        <div style="font-size:14px;font-weight:600">${escapeHtml(data.model || '-')}</div>
+      </div>
+      <div class="stat-card" style="padding:12px 14px">
+        <div class="label">总耗时</div>
+        <div style="font-size:14px;font-weight:600">${formatDuration(data.total_duration_ms)}</div>
+      </div>
+      <div class="stat-card" style="padding:12px 14px">
+        <div class="label">Token</div>
+        <div style="font-size:14px;font-weight:600">${data.input_tokens != null ? data.input_tokens + ' → ' + (data.output_tokens || 0) : '-'}</div>
+      </div>
+    </div>
+    <h3 style="font-size:14px;font-weight:600;margin-bottom:16px;color:var(--text2)">事件时间线 (${data.events.length} 个事件)</h3>
+    <div class="timeline">
+  `;
+
+  // 过滤掉过多的 stream_chunk，只保留前5个和最后1个
+  let events = data.events;
+  const chunks = events.filter(e => e.phase === 'stream_chunk');
+  if (chunks.length > 6) {
+    const placeholder = {
+      phase: 'stream_chunk', source: chunks[0].source,
+      timestamp: chunks[3].timestamp,
+      extra: { note: `省略 ${chunks.length - 4} 个 chunk…` }
+    };
+    events = [];
+    let chunkIdx = 0;
+    for (const e of data.events) {
+      if (e.phase === 'stream_chunk') {
+        if (chunkIdx < 3) events.push(e);
+        else if (chunkIdx === 3) { events.push(placeholder); }
+        else if (chunkIdx === chunks.length - 1) events.push(e);
+        chunkIdx++;
+      } else {
+        events.push(e);
+      }
+    }
+  }
+
+  for (const evt of events) {
+    const src = evt.source === 'litellm2api' ? 'litellm' : 'antigravity';
+    const isError = evt.phase === 'error' || evt.error;
+    const cls = isError ? 'error' : src;
+
+    html += `<div class="tl-item ${cls}">`;
+    html += `<div class="tl-source ${src}">${SOURCE_LABELS[evt.source] || evt.source}</div>`;
+    html += `<div class="tl-phase">${PHASE_LABELS[evt.phase] || evt.phase}</div>`;
+    html += `<div class="tl-time">${formatTime(evt.timestamp)}</div>`;
+
+    // Meta
+    const metas = [];
+    if (evt.method) metas.push(`<span>${evt.method}</span>`);
+    if (evt.url) metas.push(`<span style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(evt.url)}</span>`);
+    if (evt.status_code) metas.push(`<span>HTTP ${evt.status_code}</span>`);
+    if (evt.duration_ms != null) metas.push(`<span>⏱ ${formatDuration(evt.duration_ms)}</span>`);
+    if (evt.input_tokens != null) metas.push(`<span>📥 ${evt.input_tokens} 📤 ${evt.output_tokens || 0}</span>`);
+    if (evt.model) metas.push(`<span>🤖 ${escapeHtml(evt.model)}</span>`);
+    if (evt.error) metas.push(`<span style="color:var(--red)">❌ ${escapeHtml(evt.error.substring(0, 120))}</span>`);
+    if (evt.extra?.note) metas.push(`<span style="color:var(--text3)">${escapeHtml(evt.extra.note)}</span>`);
+    if (metas.length) html += `<div class="tl-meta">${metas.join('')}</div>`;
+
+    // Body viewers
+    if (evt.request_body) {
+      html += makeBodyViewer('请求体', evt.request_body);
+    }
+    if (evt.response_body) {
+      html += makeBodyViewer('响应体', evt.response_body);
+    }
+
+    html += `</div>`;
+  }
+
+  html += '</div>';
+  body.innerHTML = html;
+}
+
+function makeBodyViewer(label, content) {
+  const id = 'bv_' + Math.random().toString(36).substr(2, 8);
+  const formatted = escapeHtml(tryFormatJson(content));
+  const size = content.length > 1024 ? `(${(content.length / 1024).toFixed(1)} KB)` : `(${content.length} B)`;
+  return `
+    <div class="body-viewer" id="${id}">
+      <div class="body-viewer-header" onclick="document.getElementById('${id}').classList.toggle('open')">
+        <span>${label} ${size}</span><span>▼</span>
+      </div>
+      <div class="body-viewer-content">${formatted}</div>
+    </div>
+  `;
+}
+
+function closeDetail() {
+  document.getElementById('detailOverlay').classList.remove('show');
+}
+
+// ==================== Tabs ====================
+function switchTab(tab) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
+  document.getElementById('tracesTab').style.display = tab === 'traces' ? '' : 'none';
+  document.getElementById('realtimeTab').style.display = tab === 'realtime' ? '' : 'none';
+}
+
+// ==================== Realtime Feed ====================
+function addFeedItem(event) {
+  feedItems.unshift(event);
+  if (feedItems.length > MAX_FEED) feedItems = feedItems.slice(0, MAX_FEED);
+
+  const list = document.getElementById('feedList');
+  if (list.querySelector('.empty')) list.innerHTML = '';
+
+  const src = event.source === 'litellm2api' ? 'litellm' : 'antigravity';
+  const item = document.createElement('div');
+  item.className = 'feed-item';
+  item.onclick = () => openDetail(event.trace_id);
+  item.innerHTML = `
+    <div class="feed-dot ${src}"></div>
+    <div class="feed-content">
+      <div class="phase">${PHASE_LABELS[event.phase] || event.phase}</div>
+      <div class="meta">
+        <span>${SOURCE_LABELS[event.source] || event.source}</span>
+        <span class="mono">${shortId(event.trace_id)}</span>
+        ${event.model ? `<span>${escapeHtml(event.model)}</span>` : ''}
+        ${event.duration_ms != null ? `<span>${formatDuration(event.duration_ms)}</span>` : ''}
+        <span>${formatTime(event.timestamp)}</span>
+      </div>
+    </div>
+  `;
+  list.insertBefore(item, list.firstChild);
+
+  // 限制 DOM 节点数
+  while (list.children.length > MAX_FEED) list.removeChild(list.lastChild);
+  document.getElementById('feedCount').textContent = `${feedItems.length} 条事件`;
+}
+
+function clearFeed() {
+  feedItems = [];
+  document.getElementById('feedList').innerHTML = '<div class="empty"><p>等待实时事件…</p></div>';
+  document.getElementById('feedCount').textContent = '0 条事件';
+}
+
+// ==================== WebSocket ====================
+function debouncedLoadStats() {
+  if (_statsDebounceTimer) clearTimeout(_statsDebounceTimer);
+  _statsDebounceTimer = setTimeout(loadStats, 2000);
+}
+
+function connectWs() {
+  if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+
+  ws = new WebSocket(WS_URL);
+
+  ws.onopen = () => {
+    document.getElementById('wsIndicator').classList.add('connected');
+    document.getElementById('wsText').textContent = '已连接';
+    pingTimer = setInterval(() => { if (ws && ws.readyState === 1) ws.send('ping'); }, 30000);
+  };
+
+  ws.onmessage = (e) => {
+    try {
+      const msg = JSON.parse(e.data);
+      if (msg.type === 'new_event') {
+        addFeedItem(msg.event);
+        debouncedLoadStats();
+      }
+    } catch {}
+  };
+
+  ws.onclose = () => {
+    if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+    document.getElementById('wsIndicator').classList.remove('connected');
+    document.getElementById('wsText').textContent = '已断开';
+    setTimeout(connectWs, 3000);
+  };
+
+  ws.onerror = () => {
+    ws.close();
+  };
+}
+
+// ==================== Init ====================
+document.addEventListener('DOMContentLoaded', () => {
+  loadStats();
+  loadTraces();
+  connectWs();
+  // 定期刷新统计
+  setInterval(loadStats, 15000);
+});
+
+// ESC 关闭详情
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDetail(); });
+</script>
+</body>
+</html>

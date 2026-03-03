@@ -1,0 +1,20 @@
+version: "3.8"
+
+services:
+  chain-monitor:
+    image: ghcr.io/sortbyiky/chain-monitor:latest
+    container_name: chain-monitor
+    restart: unless-stopped
+    ports:
+      - "18888:18888"
+    volumes:
+      - chain-monitor-data:/app/data
+    environment:
+      - CHAIN_MONITOR_API_KEY=${CHAIN_MONITOR_API_KEY:-}
+      - CHAIN_MONITOR_CLEANUP_DAYS=${CHAIN_MONITOR_CLEANUP_DAYS:-7}
+      - CHAIN_MONITOR_MAX_BATCH=${CHAIN_MONITOR_MAX_BATCH:-500}
+      - CHAIN_MONITOR_MAX_WS=${CHAIN_MONITOR_MAX_WS:-20}
+      - CHAIN_MONITOR_CORS_ORIGINS=${CHAIN_MONITOR_CORS_ORIGINS:-*}
+
+volumes:
+  chain-monitor-data:
